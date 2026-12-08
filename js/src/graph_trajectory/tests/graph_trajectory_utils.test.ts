@@ -1,6 +1,12 @@
 /* eslint-disable no-promise-executor-return */
 import { expect, test } from "vitest";
-import { Annotation, StateGraph, MemorySaver } from "@langchain/langgraph";
+import { AIMessage, HumanMessage } from "@langchain/core/messages";
+import {
+  Annotation,
+  MemorySaver,
+  MessagesAnnotation,
+  StateGraph,
+} from "@langchain/langgraph";
 
 import { extractLangGraphTrajectoryFromThread } from "../utils.js";
 
@@ -94,4 +100,44 @@ test("trajectory match", async () => {
       ],
     },
   });
+});
+
+test("extracts trajectory with empty message history", async () => {
+  const app = new StateGraph(MessagesAnnotation)
+    .addNode("noop", () => ({}))
+    .addEdge("__start__", "noop")
+    .addEdge("noop", "__end__")
+    .compile({ checkpointer: new MemorySaver() });
+
+  const config = { configurable: { thread_id: "empty" } };
+  await app.invoke({ messages: [] }, config);
+
+  const trajectory = await extractLangGraphTrajectoryFromThread(app, config);
+  expect(trajectory.outputs.results).toEqual([{ messages: [] }]);
+  expect(JSON.stringify(trajectory.outputs.results)).toBe('[{"messages":[]}]');
+  expect(trajectory.outputs.steps).toEqual([["__start__", "noop"]]);
+});
+
+test("extracts only the last message for nonempty message history", async () => {
+  const app = new StateGraph(MessagesAnnotation)
+    .addNode("reply", () => ({ messages: [new AIMessage("done")] }))
+    .addEdge("__start__", "reply")
+    .addEdge("reply", "__end__")
+    .compile({ checkpointer: new MemorySaver() });
+
+  const config = { configurable: { thread_id: "nonempty" } };
+  await app.invoke({ messages: [new HumanMessage("hi")] }, config);
+
+  const trajectory = await extractLangGraphTrajectoryFromThread(app, config);
+  expect(trajectory.outputs.results).toEqual([
+    {
+      messages: [
+        expect.objectContaining({
+          role: "assistant",
+          content: "done",
+        }),
+      ],
+    },
+  ]);
+  expect(trajectory.outputs.steps).toEqual([["__start__", "reply"]]);
 });

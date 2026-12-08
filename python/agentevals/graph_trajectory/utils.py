@@ -37,13 +37,13 @@ def extract_langgraph_trajectory_from_snapshots(
                 and isinstance(snapshot.values["messages"], list)
             ):
                 # Just append the last message in the output to the results to reduce context size
-                last_message = snapshot.values["messages"][-1]
-                if isinstance(last_message, BaseMessage):
+                last_messages = snapshot.values["messages"][-1:]
+                if last_messages and isinstance(last_messages[0], BaseMessage):
                     trajectory["results"].append(
-                        {"messages": convert_to_openai_messages([last_message])}
+                        {"messages": convert_to_openai_messages(last_messages)}
                     )
                 else:
-                    trajectory["results"].append({"messages": [last_message]})
+                    trajectory["results"].append({"messages": last_messages})
             else:
                 trajectory["results"].append(snapshot.values)
             trajectory["steps"].append([])
