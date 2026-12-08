@@ -11,7 +11,8 @@ from typing_extensions import TypedDict
 import operator
 import time
 
-from langgraph.graph import StateGraph
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.graph import MessagesState, StateGraph
 from langgraph.checkpoint.memory import MemorySaver
 
 
@@ -182,3 +183,51 @@ async def test_trajectory_match_async():
             },
         },
     )["score"]
+
+
+def test_extract_trajectory_empty_messages():
+    graph = StateGraph(MessagesState)
+    graph.add_node("noop", lambda state: {})
+    graph.set_entry_point("noop")
+    graph.set_finish_point("noop")
+    app = graph.compile(checkpointer=MemorySaver())
+
+    config = {"configurable": {"thread_id": "empty"}}
+    app.invoke({"messages": []}, config)
+
+    trajectory = extract_langgraph_trajectory_from_thread(app, config)
+    assert trajectory["outputs"]["results"] == [{"messages": []}]
+    assert trajectory["outputs"]["steps"] == [["__start__", "noop"]]
+
+
+@pytest.mark.asyncio
+async def test_extract_trajectory_empty_messages_async():
+    graph = StateGraph(MessagesState)
+    graph.add_node("noop", lambda state: {})
+    graph.set_entry_point("noop")
+    graph.set_finish_point("noop")
+    app = graph.compile(checkpointer=MemorySaver())
+
+    config = {"configurable": {"thread_id": "empty-async"}}
+    await app.ainvoke({"messages": []}, config)
+
+    trajectory = await aextract_langgraph_trajectory_from_thread(app, config)
+    assert trajectory["outputs"]["results"] == [{"messages": []}]
+    assert trajectory["outputs"]["steps"] == [["__start__", "noop"]]
+
+
+def test_extract_trajectory_nonempty_messages_keeps_last():
+    graph = StateGraph(MessagesState)
+    graph.add_node("reply", lambda state: {"messages": [AIMessage(content="done")]})
+    graph.set_entry_point("reply")
+    graph.set_finish_point("reply")
+    app = graph.compile(checkpointer=MemorySaver())
+
+    config = {"configurable": {"thread_id": "nonempty"}}
+    app.invoke({"messages": [HumanMessage(content="hi")]}, config)
+
+    trajectory = extract_langgraph_trajectory_from_thread(app, config)
+    assert trajectory["outputs"]["results"] == [
+        {"messages": [{"role": "assistant", "content": "done"}]}
+    ]
+    assert trajectory["outputs"]["steps"] == [["__start__", "reply"]]

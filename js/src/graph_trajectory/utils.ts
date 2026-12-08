@@ -30,14 +30,14 @@ export const extractLangGraphTrajectoryFromSnapshots = (
         "messages" in snapshot.values &&
         Array.isArray(snapshot.values.messages)
       ) {
-        const lastMessage = snapshot.values.messages.at(-1);
-        if (isBaseMessage(lastMessage)) {
+        const lastMessages = snapshot.values.messages.slice(-1);
+        if (lastMessages.length > 0 && isBaseMessage(lastMessages[0])) {
           // Just append the last message in the output to the results to reduce context size
           trajectory.results.push({
-            messages: [_convertToOpenAIMessage(lastMessage)],
+            messages: [_convertToOpenAIMessage(lastMessages[0])],
           });
         } else {
-          trajectory.results.push({ messages: [lastMessage] });
+          trajectory.results.push({ messages: lastMessages });
         }
       } else {
         trajectory.results.push(snapshot.values);
