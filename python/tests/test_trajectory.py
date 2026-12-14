@@ -1248,3 +1248,32 @@ def test_tool_args_match_mode_exact(tool_args_match_mode, score):
     )
     evaluator_result = evaluator(outputs=outputs, reference_outputs=reference_outputs)
     assert evaluator_result["score"] == score
+
+
+@pytest.mark.parametrize("mode", ["strict", "unordered", "subset", "superset"])
+@pytest.mark.parametrize(
+    "actual, expected, matches",
+    [
+        ({"filter": {}}, {"filter": {"limit": None}}, False),
+        ({"filter": {"limit": None}}, {}, False),
+        ({"filter": {"limit": None}}, {"filter": {"limit": None}}, True),
+        ({"filter": {}}, {}, True),
+    ],
+)
+def test_missing_and_null_tool_argument_paths(mode, actual, expected, matches):
+    def trajectory(args):
+        call = {
+            "id": "call1",
+            "type": "function",
+            "function": {"name": "search", "arguments": json.dumps(args)},
+        }
+        return [{"role": "assistant", "content": "", "tool_calls": [call]}]
+
+    evaluate = create_trajectory_match_evaluator(
+        trajectory_match_mode=mode,
+        tool_args_match_overrides={"search": ["filter.limit"]},
+    )
+    result = evaluate(
+        outputs=trajectory(actual), reference_outputs=trajectory(expected)
+    )
+    assert result["score"] == matches
