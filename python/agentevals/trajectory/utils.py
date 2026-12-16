@@ -96,42 +96,43 @@ def _is_trajectory_superset(
     output_tool_calls = _extract_tool_calls(outputs)
     reference_tool_calls = _extract_tool_calls(reference_outputs)
 
-    # Keep track of which reference tool calls have been matched
-    matched_reference_calls = set()
-
-    # For each reference tool call, find a matching output tool call
+    # For each reference tool call, collect every output tool call it could be
+    # paired with (same name and matching args).
+    candidates: list[list[int]] = []
     for ref_call in reference_tool_calls:
         ref_name = ref_call["name"]
-        ref_args = ref_call["args"]
+        matcher = _get_matcher_for_tool_name(
+            ref_name, tool_args_match_mode, tool_args_match_overrides
+        )
+        candidates.append(
+            [
+                out_idx
+                for out_idx, out_call in enumerate(output_tool_calls)
+                if out_call["name"] == ref_name
+                and matcher(out_call["args"], ref_call["args"])
+            ]
+        )
 
-        found_match = False
-        for out_idx, out_call in enumerate(output_tool_calls):
-            out_name = out_call["name"]
+    # Each output tool call may be used for at most one reference tool call.
+    # A greedy "first available match" can fail when argument matches overlap
+    # (e.g. superset/subset modes or tolerance comparators), so find a maximum
+    # bipartite matching with augmenting paths instead. The result then does not
+    # depend on the order of the tool calls.
+    reference_for_output: dict[int, int] = {}
 
-            # Names must match
-            if ref_name != out_name:
+    def _assign(ref_idx: int, visited: set[int]) -> bool:
+        for out_idx in candidates[ref_idx]:
+            if out_idx in visited:
                 continue
+            visited.add(out_idx)
+            if out_idx not in reference_for_output or _assign(
+                reference_for_output[out_idx], visited
+            ):
+                reference_for_output[out_idx] = ref_idx
+                return True
+        return False
 
-            # If we're already using this output call for a different match, skip
-            if out_idx in matched_reference_calls:
-                continue
-
-            # Check tool args according to match mode
-            matcher = _get_matcher_for_tool_name(
-                ref_name, tool_args_match_mode, tool_args_match_overrides
-            )
-
-            out_args = out_call["args"]
-            if matcher(out_args, ref_args):
-                matched_reference_calls.add(out_idx)
-                found_match = True
-                break
-
-        # If we didn't find a match for this reference call, we're not a superset
-        if not found_match:
-            return False
-
-    return True
+    return all(_assign(ref_idx, set()) for ref_idx in range(len(candidates)))
 
 
 def _exact_match(tool_call: dict, reference_tool_call: dict) -> bool:

@@ -1248,3 +1248,92 @@ def test_tool_args_match_mode_exact(tool_args_match_mode, score):
     )
     evaluator_result = evaluator(outputs=outputs, reference_outputs=reference_outputs)
     assert evaluator_result["score"] == score
+
+
+def _lookup_trajectory(args_list: list[dict]) -> list[dict]:
+    return [
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": str(i),
+                    "type": "function",
+                    "function": {"name": "lookup", "arguments": json.dumps(args)},
+                }
+                for i, args in enumerate(args_list)
+            ],
+        }
+    ]
+
+
+@pytest.mark.langsmith
+@pytest.mark.parametrize(
+    "outputs, references, evaluator_kwargs",
+    [
+        # Identical calls on both sides, overlapping superset matches.
+        (
+            [{"city": "Paris", "unit": "C"}, {"city": "Paris"}],
+            [{"city": "Paris", "unit": "C"}, {"city": "Paris"}],
+            {"tool_args_match_mode": "superset"},
+        ),
+        # Symmetric tolerance comparator where a complete pairing exists.
+        (
+            [{"x": 1}, {"x": 0}],
+            [{"x": 2}, {"x": 0}],
+            {
+                "tool_args_match_overrides": {
+                    "lookup": lambda output, reference: abs(
+                        output["x"] - reference["x"]
+                    )
+                    <= 1
+                }
+            },
+        ),
+    ],
+)
+def test_unordered_match_does_not_depend_on_reference_order(
+    outputs, references, evaluator_kwargs
+):
+    evaluator = create_trajectory_match_evaluator(
+        trajectory_match_mode="unordered", **evaluator_kwargs
+    )
+    for reference in (references, references[::-1]):
+        result = evaluator(
+            outputs=_lookup_trajectory(outputs),
+            reference_outputs=_lookup_trajectory(reference),
+        )
+        assert result["score"] is True
+
+
+@pytest.mark.langsmith
+def test_superset_match_reassigns_earlier_matches():
+    # Reference {"x": 0} could greedily take output {"x": 1}, leaving nothing for
+    # reference {"x": 2}; the evaluator must find the complete pairing instead.
+    evaluator = create_trajectory_match_evaluator(
+        trajectory_match_mode="superset",
+        tool_args_match_overrides={
+            "lookup": lambda output, reference: abs(output["x"] - reference["x"]) <= 1
+        },
+    )
+    result = evaluator(
+        outputs=_lookup_trajectory([{"x": 1}, {"x": 0}]),
+        reference_outputs=_lookup_trajectory([{"x": 0}, {"x": 2}]),
+    )
+    assert result["score"] is True
+
+
+@pytest.mark.langsmith
+def test_unordered_match_still_uses_each_output_call_once():
+    # Two reference calls that both only match the same single output call.
+    evaluator = create_trajectory_match_evaluator(
+        trajectory_match_mode="superset",
+        tool_args_match_overrides={
+            "lookup": lambda output, reference: abs(output["x"] - reference["x"]) <= 1
+        },
+    )
+    result = evaluator(
+        outputs=_lookup_trajectory([{"x": 1}, {"x": 10}]),
+        reference_outputs=_lookup_trajectory([{"x": 0}, {"x": 2}]),
+    )
+    assert result["score"] is False

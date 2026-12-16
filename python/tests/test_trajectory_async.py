@@ -1289,3 +1289,37 @@ async def test_tool_args_match_mode_exact(tool_args_match_mode, score):
         outputs=outputs, reference_outputs=reference_outputs
     )
     assert evaluator_result["score"] == score
+
+
+def _lookup_trajectory(args_list: list[dict]) -> list[dict]:
+    return [
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": str(i),
+                    "type": "function",
+                    "function": {"name": "lookup", "arguments": json.dumps(args)},
+                }
+                for i, args in enumerate(args_list)
+            ],
+        }
+    ]
+
+
+@pytest.mark.langsmith
+@pytest.mark.asyncio
+async def test_async_unordered_match_does_not_depend_on_reference_order():
+    evaluator = create_async_trajectory_match_evaluator(
+        trajectory_match_mode="unordered",
+        tool_args_match_overrides={
+            "lookup": lambda output, reference: abs(output["x"] - reference["x"]) <= 1
+        },
+    )
+    for reference in ([{"x": 2}, {"x": 0}], [{"x": 0}, {"x": 2}]):
+        result = await evaluator(
+            outputs=_lookup_trajectory([{"x": 1}, {"x": 0}]),
+            reference_outputs=_lookup_trajectory(reference),
+        )
+        assert result["score"] is True
