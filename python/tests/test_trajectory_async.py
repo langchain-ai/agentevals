@@ -1323,3 +1323,23 @@ async def test_async_unordered_match_does_not_depend_on_reference_order():
             reference_outputs=_lookup_trajectory(reference),
         )
         assert result["score"] is True
+
+
+@pytest.mark.langsmith
+@pytest.mark.asyncio
+async def test_async_subset_match_does_not_depend_on_reference_order():
+    # Subset mode runs the same pairing helper with outputs and references swapped,
+    # so it hit the same order dependence. Every output call here can be paired
+    # with a distinct reference call (1 -> 2, 0 -> 0).
+    evaluator = create_async_trajectory_match_evaluator(
+        trajectory_match_mode="subset",
+        tool_args_match_overrides={
+            "lookup": lambda output, reference: abs(output["x"] - reference["x"]) <= 1
+        },
+    )
+    for reference in ([{"x": 0}, {"x": 2}], [{"x": 2}, {"x": 0}]):
+        result = await evaluator(
+            outputs=_lookup_trajectory([{"x": 1}, {"x": 0}]),
+            reference_outputs=_lookup_trajectory(reference),
+        )
+        assert result["score"] is True
