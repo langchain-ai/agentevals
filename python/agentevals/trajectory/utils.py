@@ -134,14 +134,29 @@ def _is_trajectory_superset(
     return True
 
 
+def _values_match(left: object, right: object) -> bool:
+    # JSON booleans are distinct from numbers, even though True == 1 in Python.
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left is right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(
+            _values_match(value, right[key]) for key, value in left.items()
+        )
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(
+            _values_match(a, b) for a, b in zip(left, right)
+        )
+    return left == right
+
+
 def _exact_match(tool_call: dict, reference_tool_call: dict) -> bool:
-    return tool_call == reference_tool_call
+    return _values_match(tool_call, reference_tool_call)
 
 
 def _subset_match(tool_call: dict, reference_tool_call: dict) -> bool:
     # Every key-value pair in tool_call must exist in reference_tool_call
     return all(
-        key in reference_tool_call and reference_tool_call[key] == value
+        key in reference_tool_call and _values_match(value, reference_tool_call[key])
         for key, value in tool_call.items()
     )
 
@@ -149,7 +164,7 @@ def _subset_match(tool_call: dict, reference_tool_call: dict) -> bool:
 def _superset_match(tool_call: dict, reference_tool_call: dict) -> bool:
     # Every key-value pair in reference_tool_call must exist in tool_call
     return all(
-        key in tool_call and tool_call[key] == value
+        key in tool_call and _values_match(tool_call[key], value)
         for key, value in reference_tool_call.items()
     )
 
@@ -184,7 +199,10 @@ def _get_partial_matcher_on_keys(keys: list[str]) -> Callable[[dict, dict], bool
 
     def matcher(output_call: dict, reference_call: dict) -> bool:
         return all(
-            get_nested_value(output_call, key) == get_nested_value(reference_call, key)
+            _values_match(
+                get_nested_value(output_call, key),
+                get_nested_value(reference_call, key),
+            )
             for key in keys
         )
 
