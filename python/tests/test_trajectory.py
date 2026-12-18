@@ -1248,3 +1248,37 @@ def test_tool_args_match_mode_exact(tool_args_match_mode, score):
     )
     evaluator_result = evaluator(outputs=outputs, reference_outputs=reference_outputs)
     assert evaluator_result["score"] == score
+
+
+@pytest.mark.langsmith
+@pytest.mark.parametrize(
+    "mode, overrides, actual, expected, score",
+    [
+        ("exact", None, True, 1, False),
+        ("subset", None, 0, False, False),
+        ("superset", None, [False], [0], False),
+        ("exact", {"search": ["filter.value"]}, 1.0, True, False),
+        ("exact", None, [True], [True], True),
+        ("exact", None, 1, 1.0, True),
+    ],
+)
+def test_tool_args_distinguish_booleans_from_numbers(
+    mode, overrides, actual, expected, score
+):
+    def trajectory(value):
+        return [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": "1", "name": "search", "args": {"filter": {"value": value}}}
+                ],
+            )
+        ]
+
+    evaluator = create_trajectory_match_evaluator(
+        tool_args_match_mode=mode, tool_args_match_overrides=overrides
+    )
+    result = evaluator(
+        outputs=trajectory(actual), reference_outputs=trajectory(expected)
+    )
+    assert result["score"] == score
