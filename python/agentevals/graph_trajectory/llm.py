@@ -73,7 +73,15 @@ def _format_inputs(
         )
     formatted_thread = _format_thread(inputs, outputs)  # type: ignore
     if reference_outputs:
-        formatted_reference_outputs = f"\nUse the following trajectory as an example reference when grading:\n<reference_thread>\n{_format_thread(reference_outputs['inputs'], reference_outputs)}\n</reference_thread>\n"
+        # LangGraph extraction returns inputs separately from the trajectory.
+        turns = len(reference_outputs["steps"])
+        reference_inputs = reference_outputs.get("inputs") or [None] * turns
+        if len(reference_outputs["results"]) != turns or len(reference_inputs) != turns:
+            raise ValueError(
+                "The reference steps, results and any supplied inputs must have the same length"
+            )
+        reference_thread = _format_thread(reference_inputs, reference_outputs)
+        formatted_reference_outputs = f"\nUse the following trajectory as an example reference when grading:\n<reference_thread>\n{reference_thread}\n</reference_thread>\n"
     else:
         formatted_reference_outputs = ""
     return (

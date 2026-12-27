@@ -34,10 +34,10 @@ function _formatThread(
   outputs: GraphTrajectory
 ): string {
   let formattedThread = "";
-  const zippedData = inputs.map((input, i) => ({
-    input: JSON.stringify(input ?? ""),
+  const zippedData = outputs.steps.map((step, i) => ({
+    input: i < inputs.length ? JSON.stringify(inputs[i] ?? "") : "",
     result: JSON.stringify(outputs.results[i]),
-    step: JSON.stringify(outputs.steps[i]),
+    step: JSON.stringify(step),
   }));
 
   for (const { input, result, step } of zippedData) {
@@ -80,6 +80,18 @@ function _formatInputs(
   }
 
   const formattedThread = _formatThread(processedInputs, outputs);
+  // LangGraph extraction returns inputs separately from the trajectory.
+  if (referenceOutputs) {
+    const { steps, results, inputs: referenceInputs } = referenceOutputs;
+    if (
+      results.length !== steps.length ||
+      (referenceInputs?.length && referenceInputs.length !== steps.length)
+    ) {
+      throw new Error(
+        "The reference steps, results and any supplied inputs must have the same length"
+      );
+    }
+  }
   const formattedReferenceOutputs = referenceOutputs
     ? `\nUse the following trajectory as an example reference when grading:\n<reference_thread>\n${_formatThread(referenceOutputs.inputs ?? [], referenceOutputs)}\n</reference_thread>\n`
     : "";
