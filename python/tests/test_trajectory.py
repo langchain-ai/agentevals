@@ -8,6 +8,33 @@ import json
 import pytest
 
 
+@pytest.mark.parametrize("mode", ["strict", "unordered", "subset", "superset"])
+def test_empty_tool_arguments(mode):
+    def trajectory(arguments):
+        return [
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "type": "function",
+                        "id": "call_1",
+                        "function": {"name": "run_tests", "arguments": arguments},
+                    }
+                ],
+            }
+        ]
+
+    evaluate = create_trajectory_match_evaluator(trajectory_match_mode=mode)
+    output = trajectory("")
+    assert evaluate(outputs=output, reference_outputs=trajectory("{}"))["score"]
+    assert output == trajectory("")
+    mismatch = evaluate(outputs=output, reference_outputs=trajectory('{"pattern":"x"}'))
+    assert not mismatch["score"]
+    with pytest.raises(json.JSONDecodeError):
+        evaluate(outputs=trajectory("{"), reference_outputs=trajectory("{}"))
+
+
 @pytest.mark.langsmith
 @pytest.mark.parametrize(
     "feedback_key, match_mode",
