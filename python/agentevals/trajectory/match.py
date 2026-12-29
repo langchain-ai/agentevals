@@ -21,6 +21,17 @@ from langchain_core.messages import BaseMessage
 TrajectoryMatchMode = Literal["strict", "unordered", "subset", "superset"]
 
 
+def _normalize_match_inputs(outputs, reference_outputs):
+    # The shared normalizer accepts optional messages and converts None to [].
+    # A missing trajectory must not count as an explicitly empty one here.
+    if outputs is None or reference_outputs is None:
+        raise ValueError("Trajectory match requires both outputs and reference_outputs")
+    return (
+        _normalize_to_openai_messages_list(outputs),
+        _normalize_to_openai_messages_list(reference_outputs),
+    )
+
+
 def create_trajectory_match_evaluator(
     *,
     trajectory_match_mode: TrajectoryMatchMode = "strict",
@@ -93,8 +104,7 @@ def create_trajectory_match_evaluator(
         reference_outputs: Union[list[ChatCompletionMessage], list[BaseMessage], dict],
         **kwargs,
     ):
-        outputs = _normalize_to_openai_messages_list(outputs)
-        reference_outputs = _normalize_to_openai_messages_list(reference_outputs)
+        outputs, reference_outputs = _normalize_match_inputs(outputs, reference_outputs)
         return _run_evaluator(
             run_name=f"trajectory_{trajectory_match_mode}_match",
             scorer=scorer,
@@ -181,8 +191,7 @@ def create_async_trajectory_match_evaluator(
         reference_outputs: Union[list[ChatCompletionMessage], list[BaseMessage], dict],
         **kwargs,
     ):
-        outputs = _normalize_to_openai_messages_list(outputs)
-        reference_outputs = _normalize_to_openai_messages_list(reference_outputs)
+        outputs, reference_outputs = _normalize_match_inputs(outputs, reference_outputs)
         return await _arun_evaluator(
             run_name=f"trajectory_{trajectory_match_mode}_match",
             scorer=scorer,
