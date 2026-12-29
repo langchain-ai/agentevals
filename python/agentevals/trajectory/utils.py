@@ -18,6 +18,15 @@ from langchain_core.messages.utils import convert_to_openai_messages
 from typing import Callable, Optional, Union
 
 
+def _prepare_tool_call(tool_call: dict) -> dict:
+    call = {**tool_call, "id": tool_call.get("id", "")}
+    function = call.get("function")
+    # Some providers emit an empty string for a call with no arguments.
+    if isinstance(function, dict) and function.get("arguments") == "":
+        call["function"] = {**function, "arguments": "{}"}
+    return call
+
+
 # More flexible version of converting to OpenAI messages for trajectories
 def _convert_to_openai_message(
     message: Union[ChatCompletionMessage, BaseMessage, dict],
@@ -25,11 +34,12 @@ def _convert_to_openai_message(
     if not isinstance(message, BaseMessage):
         if not isinstance(message, dict):
             message = dict(message)
-        if message.get("role") in ["ai", "assistant"] and message.get("tool_calls"):
-            message["tool_calls"] = [
-                {**tool_call, "id": tool_call.get("id", "")}
-                for tool_call in message["tool_calls"]
-            ]
+        tool_calls = message.get("tool_calls")
+        if message.get("role") in ["ai", "assistant"] and tool_calls:
+            message = {
+                **message,
+                "tool_calls": [_prepare_tool_call(call) for call in tool_calls],
+            }
         if message.get("role") == "tool" and message.get("tool_call_id") is None:
             message["tool_call_id"] = ""
         if message.get("content") is None:

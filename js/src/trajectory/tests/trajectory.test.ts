@@ -1,10 +1,42 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import * as ls from "langsmith/vitest";
-import { expect } from "vitest";
+import { expect, test } from "vitest";
 
 import { HumanMessage, AIMessage, ToolMessage } from "@langchain/core/messages";
 import { createTrajectoryMatchEvaluator } from "../match.js";
 import { FlexibleChatCompletionMessage } from "../../types.js";
+
+test.each(["strict", "unordered", "subset", "superset"] as const)(
+  "%s matches an empty tool argument string with an empty object",
+  async (trajectoryMatchMode) => {
+    const trajectory = (args: string): FlexibleChatCompletionMessage[] => [
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [
+          {
+            type: "function",
+            id: "call_1",
+            function: { name: "run_tests", arguments: args },
+          },
+        ],
+      },
+    ];
+    const evaluate = createTrajectoryMatchEvaluator({ trajectoryMatchMode });
+    const outputs = trajectory("");
+    const referenceOutputs = trajectory("{}");
+    expect((await evaluate({ outputs, referenceOutputs })).score).toBe(true);
+    expect(outputs).toEqual(trajectory(""));
+    const mismatch = await evaluate({
+      outputs,
+      referenceOutputs: trajectory('{"pattern":"x"}'),
+    });
+    expect(mismatch.score).toBe(false);
+    await expect(
+      evaluate({ outputs: trajectory("{"), referenceOutputs })
+    ).rejects.toThrow(SyntaxError);
+  }
+);
 
 ls.describe("trajectory", () => {
   ls.test.each([

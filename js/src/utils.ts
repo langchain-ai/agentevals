@@ -66,6 +66,18 @@ export const _convertToChatCompletionMessage = (
     converted = message as FlexibleChatCompletionMessage;
   }
 
+  // Some providers emit an empty string for a call with no arguments.
+  if (converted.role === "assistant" && converted.tool_calls?.length) {
+    converted = {
+      ...converted,
+      tool_calls: converted.tool_calls.map((call) =>
+        call.function?.arguments === ""
+          ? { ...call, function: { ...call.function, arguments: "{}" } }
+          : call
+      ),
+    };
+  }
+
   // For tool messages without tool_call_id, generate one for compatibility
   if (converted.role === "tool" && !converted.tool_call_id) {
     converted = {
