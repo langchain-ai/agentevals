@@ -1,20 +1,71 @@
 from __future__ import annotations
-from warnings import warn
-import json
 
-from agentevals.trajectory.utils import _normalize_to_openai_messages_list
+from collections import deque
+from typing import TYPE_CHECKING, Any, Optional, Union
+from warnings import warn
+
+from agentevals.trajectory.utils import (
+    _extract_tool_calls,
+    _get_matcher_for_tool_name,
+    _normalize_to_openai_messages_list,
+)
 from agentevals.types import (
     ChatCompletionMessage,
     ToolArgsMatchMode,
     ToolArgsMatchOverrides,
 )
-from agentevals.utils import _run_evaluator, _arun_evaluator
-from agentevals.trajectory.utils import _get_matcher_for_tool_name
-
-from typing import Any, Union, Optional, TYPE_CHECKING
+from agentevals.utils import _arun_evaluator, _run_evaluator
 
 if TYPE_CHECKING:
     from langchain_core.messages import BaseMessage
+
+
+def _match_parallel_calls(
+    output: ChatCompletionMessage,
+    reference_output: ChatCompletionMessage,
+    tool_args_match_mode: ToolArgsMatchMode,
+    tool_args_match_overrides: ToolArgsMatchOverrides | None,
+) -> bool:
+    """Find a one-to-one assignment within a single pair of equal-sized turns."""
+    calls = _extract_tool_calls([output])
+    references = _extract_tool_calls([reference_output])
+    owners: dict[int, int] = {}
+    candidates: list[list[int]] = []
+
+    def assign(start: int) -> bool:
+        # If two calls match the same reference, try moving its current owner
+        # to another reference. Only reassign once we find a free reference.
+        pending = deque([start])
+        parents: dict[int, tuple[int, int]] = {}
+        while pending:
+            index = pending.popleft()
+            for ref_index in candidates[index]:
+                if ref_index not in owners:
+                    owners[ref_index] = index
+                    while index in parents:
+                        index, ref_index = parents[index]
+                        owners[ref_index] = index
+                    return True
+                previous = owners[ref_index]
+                if previous not in parents:
+                    parents[previous] = (index, ref_index)
+                    pending.append(previous)
+        return False
+
+    for index, call in enumerate(calls):
+        matcher = _get_matcher_for_tool_name(
+            call["name"], tool_args_match_mode, tool_args_match_overrides
+        )
+        candidates.append(
+            [
+                j
+                for j, ref in enumerate(references)
+                if call["name"] == ref["name"] and matcher(call["args"], ref["args"])
+            ]
+        )
+        if not assign(index):
+            return False
+    return True
 
 
 def _scorer(
@@ -50,29 +101,13 @@ def _scorer(
                 return False
             if len(output["tool_calls"]) != len(reference_output["tool_calls"]):
                 return False
-            # Create a copy of reference tool calls to track matches
-            seen = [False] * len(reference_output["tool_calls"])
-            for output_call in output["tool_calls"]:
-                found_match = False
-                for i, reference_call in enumerate(reference_output["tool_calls"]):
-                    if not seen[i] and (
-                        output_call["function"]["name"]
-                        == reference_call["function"]["name"]
-                    ):
-                        matcher = _get_matcher_for_tool_name(
-                            output_call["function"]["name"],
-                            tool_args_match_mode,
-                            tool_args_match_overrides,
-                        )
-                        if matcher(
-                            json.loads(output_call["function"]["arguments"]),
-                            json.loads(reference_call["function"]["arguments"]),
-                        ):
-                            found_match = True
-                            seen[i] = True
-                            break
-                if not found_match:
-                    return False
+            if not _match_parallel_calls(
+                output,
+                reference_output,
+                tool_args_match_mode,
+                tool_args_match_overrides,
+            ):
+                return False
     return True
 
 
