@@ -152,6 +152,46 @@ def test_trajectory_with_different_tool_message_order(feedback_key, match_mode):
     )
 
 
+def _search_message(*args: dict) -> AIMessage:
+    return AIMessage(
+        content="",
+        tool_calls=[
+            {"id": str(i), "name": "search", "args": arg} for i, arg in enumerate(args)
+        ],
+    )
+
+
+@pytest.mark.parametrize("mode", ["subset", "superset"])
+def test_strict_parallel_calls_with_overlapping_arguments(mode):
+    evaluator = create_trajectory_match_evaluator(
+        trajectory_match_mode="strict", tool_args_match_mode=mode
+    )
+    general = {"query": "weather"}
+    specific = {"query": "weather", "page": 2}
+    first, second = (specific, general) if mode == "superset" else (general, specific)
+    # The first output can match either reference, but the second has only one match.
+    outputs = [_search_message(first, second)]
+    for reference in [_search_message(first, second), _search_message(second, first)]:
+        result = evaluator(outputs=outputs, reference_outputs=[reference])
+        assert result["score"] is True
+
+    # Only the first output matches this requirement. It cannot be used twice.
+    repeated = _search_message(first, first)
+    assert evaluator(outputs=outputs, reference_outputs=[repeated])["score"] is False
+
+
+def test_strict_does_not_reassign_calls_across_messages():
+    evaluator = create_trajectory_match_evaluator(
+        trajectory_match_mode="strict", tool_args_match_mode="superset"
+    )
+    general = _search_message({"query": "weather"})
+    specific = _search_message({"query": "weather", "page": 2})
+    result = evaluator(
+        outputs=[specific, general], reference_outputs=[general, specific]
+    )
+    assert result["score"] is False
+
+
 @pytest.mark.langsmith
 @pytest.mark.parametrize(
     "feedback_key, match_mode, score",
